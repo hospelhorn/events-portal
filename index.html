@@ -963,12 +963,44 @@ function openSaveModal() {
   saveToSheet();
 }
 
+function submitFormRow(data) {
+  return new Promise(resolve => {
+    const iframe = document.createElement('iframe');
+    iframe.name = 'hidden_submit_' + Date.now();
+    iframe.style.cssText = 'display:none;position:absolute;width:0;height:0';
+    document.body.appendChild(iframe);
+
+    const form = document.createElement('form');
+    form.method = 'POST';
+    form.action = FORM_BASE;
+    form.target = iframe.name;
+    form.style.display = 'none';
+
+    Object.entries(data).forEach(([name, value]) => {
+      const input = document.createElement('input');
+      input.type = 'hidden';
+      input.name = name;
+      input.value = value;
+      form.appendChild(input);
+    });
+
+    document.body.appendChild(form);
+    form.submit();
+
+    // Give it a moment then clean up
+    setTimeout(() => {
+      document.body.removeChild(form);
+      document.body.removeChild(iframe);
+      resolve();
+    }, 1500);
+  });
+}
+
 async function saveToSheet() {
   const shows = Object.values(state.shows);
   if (!shows.length) { showBanner('No shows to save yet', ''); return; }
 
   showBanner('Saving to Google Sheets...', '');
-  let ok = 0;
 
   for (const show of shows) {
     const phaseStatus = PHASE_TEMPLATE.filter(p => p.sections.length > 0)
@@ -976,7 +1008,7 @@ async function saveToSheet() {
     const checkedItems = Object.entries(state.checks[show.id] || {})
       .filter(([,v]) => v).map(([k]) => k).join(', ');
 
-    const params = new URLSearchParams({
+    await submitFormRow({
       [FORM_FIELDS.show]:         show.name,
       [FORM_FIELDS.dates]:        show.dates || '',
       [FORM_FIELDS.totalPct]:     showPct(show.id) + '%',
@@ -985,16 +1017,9 @@ async function saveToSheet() {
       [FORM_FIELDS.phaseStatus]:  phaseStatus,
       [FORM_FIELDS.checkedItems]: checkedItems,
     });
-
-    try {
-      await fetch(`${FORM_BASE}?${params.toString()}`, {
-        method: 'POST', mode: 'no-cors'
-      });
-      ok++;
-    } catch(e) {}
   }
 
-  showBanner(`✓ ${ok} show${ok !== 1 ? 's' : ''} saved to Google Sheets`, 'saved');
+  showBanner(`✓ ${shows.length} show${shows.length !== 1 ? 's' : ''} saved to Google Sheets`, 'saved');
 }
 
 function showBanner(msg, type) {
