@@ -451,25 +451,7 @@ body { font-family: 'DM Sans', sans-serif; background: var(--bg); color: var(--t
   </div>
 </div>
 
-<!-- SAVE TO DRIVE MODAL -->
-<div class="modal-overlay" id="drive-modal" onclick="if(event.target===this)closeDriveModal()">
-  <div class="modal" style="width:420px">
-    <div class="modal-header">
-      <div class="modal-title">Save progress to Google Sheets</div>
-      <button class="modal-close" onclick="closeDriveModal()">✕</button>
-    </div>
-    <p style="font-size:13px;color:var(--muted);margin-bottom:14px;line-height:1.6">Posts a snapshot of all show progress to a Google Sheet via Apps Script. Works with the included <code style="font-size:11px;background:var(--surface2);padding:1px 5px;border-radius:3px">appsscript-backend.gs</code> or your existing Events Hub backend.</p>
-    <div class="form-row">
-      <label class="form-label">Apps Script Web App URL</label>
-      <input class="form-input" id="drive-url-input" type="url" placeholder="https://script.google.com/macros/s/.../exec">
-    </div>
-    <div style="font-size:11px;color:var(--hint);margin-bottom:18px">Stored locally in this browser only — never transmitted anywhere except your endpoint.</div>
-    <div class="modal-footer" style="padding-top:0;border-top:none;margin-top:0">
-      <button class="btn btn-ghost" onclick="closeDriveModal()">Cancel</button>
-      <button class="btn btn-primary" onclick="saveToSheet()">Save all progress</button>
-    </div>
-  </div>
-</div>
+<!-- no drive modal needed anymore - form submit is direct -->
 
 <div class="confetti-wrap" id="confetti"></div>
 <div class="save-banner" id="save-banner"></div>
@@ -963,43 +945,56 @@ function deleteCurrentShow() {
   goHome();
 }
 
-// ─── SAVE TO DRIVE ─────────────────────────────────────────────────────────
+// ─── SAVE TO DRIVE (Google Form pre-fill) ──────────────────────────────────
+// Field IDs from the BigID Events Portal Google Form
+const FORM_BASE = 'https://docs.google.com/forms/d/e/1FAIpQLSegUEQ-WpWpP2l-GSvmj1XLxMvmwRFLgofy05l7W890kdEqhA/formResponse';
+const FORM_FIELDS = {
+  show:         'entry.592280398',
+  dates:        'entry.522983211',
+  totalPct:     'entry.1445969468',
+  done:         'entry.1086965981',
+  total:        'entry.342557811',
+  phaseStatus:  'entry.928573250',
+  checkedItems: 'entry.1520943805'
+};
+
 function openSaveModal() {
-  document.getElementById('drive-url-input').value = localStorage.getItem('bigid_apps_script_url') || '';
-  document.getElementById('drive-modal').classList.add('visible');
+  // No modal needed — save all shows directly via form submissions
+  saveToSheet();
 }
-function closeDriveModal() { document.getElementById('drive-modal').classList.remove('visible'); }
 
 async function saveToSheet() {
-  const url = document.getElementById('drive-url-input').value.trim();
-  if (!url) { showBanner('Please enter your Apps Script URL', 'error'); return; }
-  localStorage.setItem('bigid_apps_script_url', url);
-  closeDriveModal();
-
   const shows = Object.values(state.shows);
-  const rows = shows.map(show => ({
-    timestamp: new Date().toISOString(),
-    show: show.name,
-    dates: show.dates || '',
-    totalPct: showPct(show.id),
-    done: showDone(show.id),
-    total: showTotal(show.id),
-    phaseStatus: PHASE_TEMPLATE.filter(p => p.sections.length > 0)
-      .map(p => `${p.label}: ${phaseDone(show.id, p.id)}/${phaseTotal(p.id)}`).join(' | '),
-    checkedItems: Object.entries(state.checks[show.id] || {}).filter(([,v]) => v).map(([k]) => k).join(', '),
-    source: 'BigID Events Portal'
-  }));
+  if (!shows.length) { showBanner('No shows to save yet', ''); return; }
 
   showBanner('Saving to Google Sheets...', '');
-  let ok = 0, fail = 0;
-  for (const row of rows) {
+  let ok = 0;
+
+  for (const show of shows) {
+    const phaseStatus = PHASE_TEMPLATE.filter(p => p.sections.length > 0)
+      .map(p => `${p.label}: ${phaseDone(show.id, p.id)}/${phaseTotal(p.id)}`).join(' | ');
+    const checkedItems = Object.entries(state.checks[show.id] || {})
+      .filter(([,v]) => v).map(([k]) => k).join(', ');
+
+    const params = new URLSearchParams({
+      [FORM_FIELDS.show]:         show.name,
+      [FORM_FIELDS.dates]:        show.dates || '',
+      [FORM_FIELDS.totalPct]:     showPct(show.id) + '%',
+      [FORM_FIELDS.done]:         showDone(show.id),
+      [FORM_FIELDS.total]:        showTotal(show.id),
+      [FORM_FIELDS.phaseStatus]:  phaseStatus,
+      [FORM_FIELDS.checkedItems]: checkedItems,
+    });
+
     try {
-      await fetch(url, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(row) });
+      await fetch(`${FORM_BASE}?${params.toString()}`, {
+        method: 'POST', mode: 'no-cors'
+      });
       ok++;
-    } catch(e) { fail++; }
+    } catch(e) {}
   }
-  if (fail === 0) showBanner(`✓ ${ok} show${ok !== 1 ? 's' : ''} saved to Google Sheets`, 'saved');
-  else showBanner(`Saved ${ok}, failed ${fail} — check your Apps Script URL`, 'error');
+
+  showBanner(`✓ ${ok} show${ok !== 1 ? 's' : ''} saved to Google Sheets`, 'saved');
 }
 
 function showBanner(msg, type) {
